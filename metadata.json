@@ -1,0 +1,7 @@
+{
+  "name": "New Vision Vicoba App",
+  "description": "A management application for the New Vision VICOBA Group, featuring member management, savings tracking, and a multi-step loan approval workflow.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

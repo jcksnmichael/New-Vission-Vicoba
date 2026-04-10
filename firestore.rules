@@ -1,0 +1,178 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid}
+    // Fields:
+    //   - uid: string (required, max 128)
+    //   - email: string (required, email format, max 256)
+    //   - roles: list (required, max 10 items, strings: chairperson, secretary, treasurer, member, admin)
+    //   - name: string (required, max 128)
+    //   - isApproved: bool (required)
+    //   - memberId: string (optional, max 64)
+    //   - createdAt: string (required, ISO 8601)
+    //
+    // Collection: savings
+    // Document ID: {savingsId}
+    // Fields:
+    //   - memberId: string (required, max 64)
+    //   - amount: number (required, positive)
+    //   - date: string (required, ISO 8601)
+    //
+    // Collection: loan_applications
+    // Document ID: {loanId}
+    // Fields:
+    //   - applicantId: string (required, max 128)
+    //   - amount: number (required, positive)
+    //   - status: string (required, enum: pending, approved, rejected)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin'])) ||
+        (request.auth.token.email == 'jcksnmichael44@gmail.com') ||
+        (request.auth.token.email == 'jcksnmandela@gmail.com')
+      );
+    }
+
+    function hasRole(role) {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny([role]);
+    }
+
+    function isPrivileged() {
+      return isAdmin() || hasRole('chairperson') || hasRole('secretary') || hasRole('treasurer');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() < 256 && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.size() < 64 && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}.*");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() < 128 &&
+             data.email is string && isValidEmail(data.email) &&
+             data.roles is list && data.roles.size() <= 10 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 128 &&
+             data.isApproved is bool &&
+             data.createdAt is string && data.createdAt.size() < 64;
+    }
+
+    function isValidSavings(data) {
+      return data.memberId is string && data.memberId.size() < 64 &&
+             data.amount is number && data.amount > 0 &&
+             isValidDateString(data.date);
+    }
+
+    function isValidLoan(data) {
+      return data.applicantId is string && data.applicantId.size() < 128 &&
+             data.amount is number && data.amount > 0 &&
+             data.status in ['pending', 'treasurer_approved', 'chairperson_approved', 'approved', 'rejected'] &&
+             data.auditTrail is list;
+    }
+
+    function isValidNotification(data) {
+      return data.message is string && data.message.size() > 0 && data.message.size() < 2000 &&
+             isValidDateString(data.date) &&
+             data.type in ['info', 'warning', 'success', 'urgent'];
+    }
+
+    function isValidMeeting(data) {
+      return isValidDateString(data.date) &&
+             data.topic is string && data.topic.size() > 0 && data.topic.size() < 500 &&
+             data.notes is string && data.notes.size() < 5000 &&
+             data.attendance is list && data.attendance.size() < 500;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow list: if isAuthenticated();
+      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin());
+      // Only admins can change roles or approval status for others
+      // Users can create their own profile but with 'member' role only unless admin
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && 
+                    (isOwner(userId) || isAdmin()) &&
+                    (isAdmin() || request.resource.data.roles == ['member']);
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && 
+                    (isOwner(userId) || isAdmin()) &&
+                    (isAdmin() || request.resource.data.roles == resource.data.roles);
+    }
+
+    match /savings/{savingsId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidSavings(request.resource.data) && isPrivileged();
+      allow update: if isAuthenticated() && isValidSavings(request.resource.data) && isPrivileged();
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isPrivileged();
+      allow update: if isAuthenticated() && isPrivileged();
+      allow delete: if isAdmin() || hasRole('secretary');
+    }
+
+    match /loan_applications/{loanId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidLoan(request.resource.data);
+      allow update: if isAuthenticated() && isValidLoan(request.resource.data) && (
+        (hasRole('treasurer') && request.resource.data.status == 'treasurer_approved') ||
+        (hasRole('chairperson') && request.resource.data.status == 'chairperson_approved') ||
+        (isAdmin() && request.resource.data.status == 'approved') ||
+        (isPrivileged() && request.resource.data.status == 'rejected')
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /meetings/{meetingId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidMeeting(request.resource.data) && isPrivileged();
+      allow update: if isAuthenticated() && isValidMeeting(request.resource.data) && isPrivileged();
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidNotification(request.resource.data);
+      allow update: if isAdmin() && isValidNotification(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

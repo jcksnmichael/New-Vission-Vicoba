@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user with role-based access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "roles": { "type": "array", "items": { "type": "string", "enum": ["chairperson", "secretary", "treasurer", "member", "admin"] } },
+        "name": { "type": "string" },
+        "isApproved": { "type": "boolean" },
+        "memberId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "roles", "name", "isApproved", "createdAt"]
+    },
+    "Savings": {
+      "title": "Savings",
+      "description": "Member savings contribution.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "format": "date" }
+      },
+      "required": ["memberId", "amount", "date"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial transaction record.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["contribution", "loan_repayment", "expense"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "format": "date" },
+        "approvedBy": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["type", "amount", "date"]
+    },
+    "LoanApplication": {
+      "title": "LoanApplication",
+      "description": "Loan application record.",
+      "type": "object",
+      "properties": {
+        "applicantId": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "treasurer_approved", "chairperson_approved", "approved", "rejected"] },
+        "treasurerApproved": { "type": "boolean" },
+        "chairpersonApproved": { "type": "boolean" },
+        "auditTrail": { "type": "array", "items": { "type": "object", "properties": {
+          "action": { "type": "string" },
+          "actorId": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" }
+        } } }
+      },
+      "required": ["applicantId", "amount", "status"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Meeting record with attendance and notes.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "format": "date" },
+        "topic": { "type": "string" },
+        "notes": { "type": "string" },
+        "attendance": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["date", "topic", "notes", "attendance"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "System notification or announcement.",
+      "type": "object",
+      "properties": {
+        "message": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "type": { "type": "string", "enum": ["info", "warning", "success"] }
+      },
+      "required": ["message", "date"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Record of administrative actions.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "adminName": { "type": "string" },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetType": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "adminName", "action", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "User", "description": "User profiles" },
+    "/savings/{savingsId}": { "schema": "Savings", "description": "Member savings" },
+    "/transactions/{transactionId}": { "schema": "Transaction", "description": "Financial transactions" },
+    "/loan_applications/{loanId}": { "schema": "LoanApplication", "description": "Loan applications" },
+    "/notifications/{notificationId}": { "schema": "Notification", "description": "Notifications" },
+    "/meetings/{meetingId}": { "schema": "Meeting", "description": "Meetings" },
+    "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Admin action logs" }
+  }
+}
